@@ -2,6 +2,8 @@ package com.github.auties00.cobalt.pairing;
 
 import com.github.auties00.cobalt.exception.linked.WhatsAppCompanionLinkException;
 import com.github.auties00.cobalt.wire.core.util.DataUtils;
+import com.github.auties00.curve25519.Curve25519;
+import com.github.auties00.libsignal.key.SignalIdentityKeyPair;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -72,6 +74,40 @@ class PrimaryPairingCryptoTest {
                 () -> PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code, pub, salt, DataUtils.randomByteArray(15)));
         assertThrows(GeneralSecurityException.class,
                 () -> PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code, DataUtils.randomByteArray(31), salt, iv));
+    }
+
+    @Test
+    @DisplayName("primary side recovers the companion finish bundle and ADV secret")
+    void interoperatesWithCompanionFinish() throws Exception {
+        var code = "12345678";
+        var primaryEphemeral = SignalIdentityKeyPair.random();
+        var companionEphemeral = SignalIdentityKeyPair.random();
+        var companionIdentity = SignalIdentityKeyPair.random();
+        var primaryIdentity = SignalIdentityKeyPair.random();
+        var wrappedPrimary = PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code,
+                primaryEphemeral.publicKey().toEncodedPoint(),
+                DataUtils.randomByteArray(32), DataUtils.randomByteArray(16));
+
+        var companionFinish = LiveCompanionPairingService.class.getDeclaredMethod("companionFinish",
+                String.class, byte[].class, byte[].class, SignalIdentityKeyPair.class, SignalIdentityKeyPair.class);
+        companionFinish.setAccessible(true);
+        var finish = (CompanionPairingCompanionFinish) companionFinish.invoke(null, code, wrappedPrimary,
+                primaryIdentity.publicKey().toEncodedPoint(), companionEphemeral, companionIdentity);
+
+        var ephShared = Curve25519.sharedKey(primaryEphemeral.privateKey().toEncodedPoint(),
+                companionEphemeral.publicKey().toEncodedPoint());
+        var plaintext = PrimaryPairingCrypto.unwrapKeyBundle(ephShared, finish.linkCodePairingWrappedKeyBundle());
+        var companionIdentityPart = Arrays.copyOfRange(plaintext, 0, 32);
+        var primaryIdentityPart = Arrays.copyOfRange(plaintext, 32, 64);
+        var random = Arrays.copyOfRange(plaintext, 64, 96);
+        assertArrayEquals(companionIdentity.publicKey().toEncodedPoint(), companionIdentityPart);
+        assertArrayEquals(primaryIdentity.publicKey().toEncodedPoint(), primaryIdentityPart);
+        assertArrayEquals(finish.companionIdentityPublic(), companionIdentityPart);
+
+        var identityShared = Curve25519.sharedKey(primaryIdentity.privateKey().toEncodedPoint(),
+                companionIdentity.publicKey().toEncodedPoint());
+        var derived = PrimaryPairingCrypto.deriveAdvSecret(ephShared, identityShared, random);
+        assertArrayEquals(finish.advSecret(), derived);
     }
 
     @Test
