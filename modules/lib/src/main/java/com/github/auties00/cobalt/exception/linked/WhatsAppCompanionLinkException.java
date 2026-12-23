@@ -13,7 +13,7 @@ import com.github.auties00.cobalt.client.linked.WhatsAppLinkedClientErrorResult;
  * ({@link NotConnected}, {@link UnsupportedClient}), cryptographic or ADV state failures
  * ({@link IdentityMismatch}, {@link InvalidAdvState}), an unsupported server challenge
  * ({@link UnsupportedChallenge}), a missing server reply ({@link Timeout}), and an explicit
- * server refusal ({@link ServerRejected}).
+ * server refusal ({@link ServerRejected}), and a local cryptographic failure ({@link CryptoFailure}).
  *
  * @apiNote
  * Every failure is scoped to a single linking attempt and leaves the primary session intact, so
@@ -33,7 +33,8 @@ public abstract sealed class WhatsAppCompanionLinkException extends WhatsAppLink
                 WhatsAppCompanionLinkException.InvalidAdvState,
                 WhatsAppCompanionLinkException.UnsupportedChallenge,
                 WhatsAppCompanionLinkException.Timeout,
-                WhatsAppCompanionLinkException.ServerRejected {
+                WhatsAppCompanionLinkException.ServerRejected,
+                WhatsAppCompanionLinkException.CryptoFailure {
 
     /**
      * Constructs a new companion link exception with the specified detail message.
@@ -271,6 +272,21 @@ public abstract sealed class WhatsAppCompanionLinkException extends WhatsAppLink
          */
         public String text() {
             return text;
+        }
+    }
+
+    /**
+     * Thrown when a local cryptographic operation of the companion-linking ceremony fails.
+     */
+    public static final class CryptoFailure extends WhatsAppCompanionLinkException {
+        /**
+         * Constructs a new crypto failure exception with the specified message and cause.
+         *
+         * @param message the detail message describing the failed operation
+         * @param cause   the underlying cryptographic failure
+         */
+        public CryptoFailure(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 }
