@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -265,6 +266,27 @@ public final class ProtobufLinkedWhatsAppAccountStore implements LinkedWhatsAppA
     private volatile boolean inactiveGroupLidMigrationComplete;
 
     /**
+     * The raw identifier of the primary device ADV key material, or {@code null} if none is recorded.
+     */
+    @ProtobufProperty(index = 33, type = ProtobufType.UINT32)
+    private Integer primaryAdvRawId;
+
+    /**
+     * The key index of the primary device ADV key material, or {@code null} if none is recorded.
+     */
+    @ProtobufProperty(index = 34, type = ProtobufType.UINT32)
+    private Integer primaryAdvKeyIndex;
+
+    /**
+     * The timestamp attached to the primary device ADV key material, or {@code null} if none is recorded.
+     *
+     * @implNote
+     * This implementation persists the timestamp as epoch seconds through {@link InstantSecondsMixin}.
+     */
+    @ProtobufProperty(index = 35, type = ProtobufType.UINT64, mixins = InstantSecondsMixin.class)
+    private Instant primaryAdvTimestamp;
+
+    /**
      * The monitor guarding the lazy initialisation of {@link #clientVersion}; not persisted.
      */
     private final Object clientVersionLock;
@@ -340,8 +362,11 @@ public final class ProtobufLinkedWhatsAppAccountStore implements LinkedWhatsAppA
      * @param usernameState           the username registration state, or {@code null}
      * @param usernameHasRecoveryPin  whether a username recovery PIN is set, or {@code null} when unknown
      * @param inactiveGroupLidMigrationComplete whether the inactive-group LID migration sweep has completed
+     * @param primaryAdvRawId         the primary ADV raw identifier, or {@code null}
+     * @param primaryAdvKeyIndex      the primary ADV key index, or {@code null}
+     * @param primaryAdvTimestamp     the primary ADV timestamp, or {@code null}
      */
-    ProtobufLinkedWhatsAppAccountStore(UUID uuid, Long phoneNumber, LinkedWhatsAppClientType clientType, Instant initializationTimeStamp, LinkedWhatsAppClientDevice device, ClientReleaseChannel releaseChannel, boolean online, String locale, String name, String verifiedName, URI profilePicture, ContactTextStatus selfTextStatus, Jid jid, Jid lid, String businessAddress, Double businessLongitude, Double businessLatitude, String businessDescription, List<URI> businessWebsites, String businessEmail, List<BusinessCategory> businessCategories, boolean registered, ClientAppVersion clientVersion, ClientAppVersion companionVersion, Instant lastAdvCheckTime, LinkedPrimaryPlatform primaryPlatform, String companionMmsAuthNonce, byte[] shareableChatLinkKey, String username, UsernameState usernameState, Boolean usernameHasRecoveryPin, boolean inactiveGroupLidMigrationComplete) {
+    ProtobufLinkedWhatsAppAccountStore(UUID uuid, Long phoneNumber, LinkedWhatsAppClientType clientType, Instant initializationTimeStamp, LinkedWhatsAppClientDevice device, ClientReleaseChannel releaseChannel, boolean online, String locale, String name, String verifiedName, URI profilePicture, ContactTextStatus selfTextStatus, Jid jid, Jid lid, String businessAddress, Double businessLongitude, Double businessLatitude, String businessDescription, List<URI> businessWebsites, String businessEmail, List<BusinessCategory> businessCategories, boolean registered, ClientAppVersion clientVersion, ClientAppVersion companionVersion, Instant lastAdvCheckTime, LinkedPrimaryPlatform primaryPlatform, String companionMmsAuthNonce, byte[] shareableChatLinkKey, String username, UsernameState usernameState, Boolean usernameHasRecoveryPin, boolean inactiveGroupLidMigrationComplete, Integer primaryAdvRawId, Integer primaryAdvKeyIndex, Instant primaryAdvTimestamp) {
         this.uuid = Objects.requireNonNull(uuid, "uuid cannot be null");
         this.phoneNumber = phoneNumber;
         this.clientType = Objects.requireNonNull(clientType, "clientType cannot be null");
@@ -374,6 +399,9 @@ public final class ProtobufLinkedWhatsAppAccountStore implements LinkedWhatsAppA
         this.usernameState = usernameState;
         this.usernameHasRecoveryPin = usernameHasRecoveryPin;
         this.inactiveGroupLidMigrationComplete = inactiveGroupLidMigrationComplete;
+        this.primaryAdvRawId = primaryAdvRawId;
+        this.primaryAdvKeyIndex = primaryAdvKeyIndex;
+        this.primaryAdvTimestamp = primaryAdvTimestamp;
         this.clientVersionLock = new Object();
     }
 
@@ -804,6 +832,39 @@ public final class ProtobufLinkedWhatsAppAccountStore implements LinkedWhatsAppA
     @Override
     public LinkedWhatsAppAccountStore setInactiveGroupLidMigrationComplete(boolean inactiveGroupLidMigrationComplete) {
         this.inactiveGroupLidMigrationComplete = inactiveGroupLidMigrationComplete;
+        return this;
+    }
+
+    @Override
+    public OptionalInt primaryAdvRawId() {
+        return primaryAdvRawId == null ? OptionalInt.empty() : OptionalInt.of(primaryAdvRawId);
+    }
+
+    @Override
+    public LinkedWhatsAppAccountStore setPrimaryAdvRawId(Integer rawId) {
+        this.primaryAdvRawId = rawId;
+        return this;
+    }
+
+    @Override
+    public OptionalInt primaryAdvKeyIndex() {
+        return primaryAdvKeyIndex == null ? OptionalInt.empty() : OptionalInt.of(primaryAdvKeyIndex);
+    }
+
+    @Override
+    public LinkedWhatsAppAccountStore setPrimaryAdvKeyIndex(Integer keyIndex) {
+        this.primaryAdvKeyIndex = keyIndex;
+        return this;
+    }
+
+    @Override
+    public Optional<Instant> primaryAdvTimestamp() {
+        return Optional.ofNullable(primaryAdvTimestamp);
+    }
+
+    @Override
+    public LinkedWhatsAppAccountStore setPrimaryAdvTimestamp(Instant timestamp) {
+        this.primaryAdvTimestamp = timestamp;
         return this;
     }
 
