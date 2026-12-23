@@ -24,6 +24,7 @@ import com.github.auties00.cobalt.wire.stanza.usync.UsyncContext;
 import com.github.auties00.cobalt.device.timestamp.DeviceExpectedTsUtils;
 import com.github.auties00.cobalt.exception.linked.WhatsAppAdvValidationException;
 import com.github.auties00.cobalt.exception.linked.WhatsAppDeviceSyncException;
+import com.github.auties00.cobalt.pairing.PrimaryPairingDevices;
 import com.github.auties00.cobalt.telemetry.log.Log;
 import com.github.auties00.cobalt.telemetry.log.LogRedactable;
 import com.github.auties00.cobalt.message.send.id.MessageIdGenerator;
@@ -2624,6 +2625,7 @@ public final class LiveDeviceService implements DeviceService {
         }
 
         store.contactStore().addDeviceList(newDeviceList);
+        PrimaryPairingDevices.handleOwnDeviceListChange(client, store, userJid, oldCachedList, newDeviceList);
 
         if (Log.DEBUG) LOGGER.log(Level.DEBUG, "Device added for {0}: {1} devices", userJid, devices.size());
     }
@@ -2781,6 +2783,7 @@ public final class LiveDeviceService implements DeviceService {
                 .build();
 
         store.contactStore().addDeviceList(updatedList);
+        PrimaryPairingDevices.handleOwnDeviceListChange(client, store, userJid, oldList, updatedList);
 
         if (Log.DEBUG) LOGGER.log(Level.DEBUG, "Devices removed for {0}: {1} remaining", userJid, remainingDevices.size());
     }

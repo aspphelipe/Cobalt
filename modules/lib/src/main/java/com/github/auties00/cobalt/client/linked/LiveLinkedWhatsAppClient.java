@@ -23,6 +23,7 @@ import com.github.auties00.cobalt.ctwa.CtwaConversionSignalService;
 import com.github.auties00.cobalt.ctwa.LiveCtwaConversionSignalService;
 import com.github.auties00.cobalt.device.DeviceService;
 import com.github.auties00.cobalt.device.LiveDeviceService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingDevices;
 import com.github.auties00.cobalt.exception.*;
 import com.github.auties00.cobalt.exception.linked.*;
 import com.github.auties00.cobalt.exception.linked.web.*;
@@ -2286,13 +2287,24 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
             }
         }
         var snapshot = List.copyOf(result);
+        var previous = List.copyOf(store.accountStore().linkedDevices());
         store.accountStore().setLinkedDevices(snapshot);
+        PrimaryPairingDevices.emitSnapshotDiff(this, store, previous, snapshot);
         if (Log.DEBUG) LOGGER.log(Level.DEBUG, "refreshed linked devices, count={0}", snapshot.size());
         for (var listener : store.listeners()) {
             if (listener instanceof LinkedDevicesListener typed) {
                 typed.onLinkedDevices(this, snapshot);
             }
         }
+    }
+
+    /**
+     * Returns the companion devices linked to the primary account, derived from the own device list.
+     *
+     * @return an unmodifiable list of linked companions, possibly empty
+     */
+    public List<LinkedCompanion> queryLinkedCompanions() {
+        return PrimaryPairingDevices.list(store);
     }
 
     /** {@inheritDoc} */
