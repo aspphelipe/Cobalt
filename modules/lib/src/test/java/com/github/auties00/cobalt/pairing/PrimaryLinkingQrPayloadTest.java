@@ -63,6 +63,23 @@ class PrimaryLinkingQrPayloadTest {
     }
 
     @Test
+    @DisplayName("preserves literal plus signs in unencoded deep-link fragments")
+    void preservesPlus() {
+        var plusKey = Base64.getEncoder().encodeToString(new byte[]{(byte) 0xfb, (byte) 0xef, (byte) 0xbe,
+                (byte) 0xfb, (byte) 0xef, (byte) 0xbe, (byte) 0xfb, (byte) 0xef, (byte) 0xbe, (byte) 0xfb,
+                (byte) 0xef, (byte) 0xbe, (byte) 0xfb, (byte) 0xef, (byte) 0xbe, (byte) 0xfb, (byte) 0xef,
+                (byte) 0xbe, (byte) 0xfb, (byte) 0xef, (byte) 0xbe, (byte) 0xfb, (byte) 0xef, (byte) 0xbe,
+                (byte) 0xfb, (byte) 0xef, (byte) 0xbe, (byte) 0xfb, (byte) 0xef, (byte) 0xbe, (byte) 0xfb,
+                (byte) 0xef});
+        assertTrue(plusKey.contains("+"));
+        var payload = "ref123," + plusKey + "," + b64(2) + "," + b64(3);
+        for (var prefix : new String[]{"https://wa.me/settings/linked_devices#", "whatsapp://settings/linked_devices#"}) {
+            var parsed = PrimaryLinkingQrPayload.parse(prefix + payload);
+            assertArrayEquals(Base64.getDecoder().decode(plusKey), parsed.noisePublicKey());
+        }
+    }
+
+    @Test
     @DisplayName("rejects malformed payloads")
     void rejects() {
         assertThrows(WhatsAppCompanionLinkException.InvalidQr.class, () -> PrimaryLinkingQrPayload.parse(" "));

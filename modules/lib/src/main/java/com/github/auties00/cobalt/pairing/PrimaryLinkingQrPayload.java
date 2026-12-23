@@ -1,7 +1,9 @@
 package com.github.auties00.cobalt.pairing;
 
 import com.github.auties00.cobalt.exception.linked.WhatsAppCompanionLinkException;
+import com.google.zxing.BarcodeFormat;
 import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
 import com.google.zxing.MultiFormatReader;
 import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
 import com.google.zxing.common.HybridBinarizer;
@@ -11,6 +13,8 @@ import java.io.ByteArrayInputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Parsed contents of the QR code displayed by a companion device that wants to be linked.
@@ -56,24 +60,19 @@ record PrimaryLinkingQrPayload(String ref, byte[] noisePublicKey, byte[] identit
 
         var text = qr.strip();
         if (text.startsWith(WEB_PREFIX)) {
-            text = URLDecoder.decode(text.substring(WEB_PREFIX.length()), StandardCharsets.UTF_8);
+            text = decodeFragment(text.substring(WEB_PREFIX.length()));
         } else if (text.startsWith(APP_PREFIX)) {
-            text = URLDecoder.decode(text.substring(APP_PREFIX.length()), StandardCharsets.UTF_8);
+            text = decodeFragment(text.substring(APP_PREFIX.length()));
         }
 
         if (text.startsWith("data:image/")) {
             var comma = text.indexOf(',');
-            var decoded = comma < 0 ? null : decodeImage(text.substring(comma + 1));
-            if (decoded == null) {
-                throw new WhatsAppCompanionLinkException.InvalidQr("Cannot decode QR image");
+            if (comma < 0) {
+                throw new WhatsAppCompanionLinkException.InvalidQr("Malformed QR image data URL");
             }
-            text = decoded;
+            text = decodeImageOrThrow(text.substring(comma + 1));
         } else if (text.indexOf(',') < 0) {
-            var decoded = decodeImage(text);
-            if (decoded == null) {
-                throw new WhatsAppCompanionLinkException.InvalidQr("Cannot decode QR image");
-            }
-            text = decoded;
+            text = decodeImageOrThrow(text);
         }
 
         var parts = text.split(",", -1);
@@ -115,23 +114,37 @@ record PrimaryLinkingQrPayload(String ref, byte[] noisePublicKey, byte[] identit
     }
 
     /**
+     * Percent-decodes a deep link fragment while preserving literal {@code +} characters.
+     *
+     * @param fragment the raw fragment text
+     * @return the decoded text
+     */
+    private static String decodeFragment(String fragment) {
+        return URLDecoder.decode(fragment.replace("+", "%2B"), StandardCharsets.UTF_8);
+    }
+
+    /**
      * Decodes the QR code contained in a base64 encoded image.
      *
      * @param base64 the base64 image bytes
-     * @return the QR text, or {@code null} if the image or QR code cannot be decoded
+     * @return the QR text
+     * @throws WhatsAppCompanionLinkException.InvalidQr if the image or QR code cannot be decoded
      */
-    private static String decodeImage(String base64) {
+    private static String decodeImageOrThrow(String base64) {
         try {
             var bytes = Base64.getMimeDecoder().decode(base64.strip());
             var image = ImageIO.read(new ByteArrayInputStream(bytes));
             if (image == null) {
-                return null;
+                throw new WhatsAppCompanionLinkException.InvalidQr("Cannot decode QR image");
             }
             var source = new BufferedImageLuminanceSource(image);
             var bitmap = new BinaryBitmap(new HybridBinarizer(source));
-            return new MultiFormatReader().decode(bitmap).getText();
+            var hints = Map.of(DecodeHintType.POSSIBLE_FORMATS, List.of(BarcodeFormat.QR_CODE));
+            return new MultiFormatReader().decode(bitmap, hints).getText();
+        } catch (WhatsAppCompanionLinkException exception) {
+            throw exception;
         } catch (Exception exception) {
-            return null;
+            throw new WhatsAppCompanionLinkException.InvalidQr("Cannot decode QR image", exception);
         }
     }
 }
