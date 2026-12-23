@@ -15,6 +15,7 @@ import com.github.auties00.cobalt.device.DeviceService;
 import com.github.auties00.cobalt.telemetry.log.Log;
 import com.github.auties00.cobalt.media.MediaConnectionService;
 import com.github.auties00.cobalt.pairing.CompanionPairingService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingService;
 import com.github.auties00.cobalt.pairing.ShortcakePairingService;
 import com.github.auties00.cobalt.message.MessageService;
 import com.github.auties00.cobalt.meta.annotation.WhatsAppWebExport;
@@ -170,6 +171,10 @@ public final class LiveNodeStreamService implements NodeStreamService {
      * @param shortcakePairingService          the {@link ShortcakePairingService}
      *                                         consulted by the IQ
      *                                         pair-device flow
+     * @param primaryPairingService            the {@link PrimaryPairingService}
+     *                                         consulted by the notification
+     *                                         handler for primary-side companion
+     *                                         linking stages
      * @param ackSender                        the {@link AckSender} that
      *                                         ships every outbound
      *                                         {@code <ack>} stanza emitted
@@ -192,7 +197,7 @@ public final class LiveNodeStreamService implements NodeStreamService {
      *                                         for answering integrity checkpoints,
      *                                         or {@code null} when none is configured
      */
-    public LiveNodeStreamService(LinkedWhatsAppClient whatsapp, CallsService callsService, LinkedWhatsAppClientVerificationHandler.Web webVerificationHandler, LidMigrationService lidMigrationService, InactiveGroupLidMigrationService inactiveGroupLidMigrationService, MessageService messageService, ABPropsService abPropsService, DeviceService deviceService, WamService wamService, SnapshotRecoveryService snapshotRecoveryService, WebAppStateService webAppStateService, CompanionPairingService companionPairingService, ShortcakePairingService shortcakePairingService, AckSender ackSender, MediaConnectionService mediaConnectionService, TosService tosService, QuarantineService quarantineService, LinkedWhatsAppClientPasskeyAuthenticator passkeyAuthenticator) {
+    public LiveNodeStreamService(LinkedWhatsAppClient whatsapp, CallsService callsService, LinkedWhatsAppClientVerificationHandler.Web webVerificationHandler, LidMigrationService lidMigrationService, InactiveGroupLidMigrationService inactiveGroupLidMigrationService, MessageService messageService, ABPropsService abPropsService, DeviceService deviceService, WamService wamService, SnapshotRecoveryService snapshotRecoveryService, WebAppStateService webAppStateService, CompanionPairingService companionPairingService, ShortcakePairingService shortcakePairingService, PrimaryPairingService primaryPairingService, AckSender ackSender, MediaConnectionService mediaConnectionService, TosService tosService, QuarantineService quarantineService, LinkedWhatsAppClientPasskeyAuthenticator passkeyAuthenticator) {
         var offlineNotificationsReporter = new OfflineNotificationsReporter(whatsapp, wamService);
         var callSignalingRouter = new CallSignalingRouter();
         var callMessageBuffer = new CallMessageBuffer();
@@ -227,7 +232,8 @@ public final class LiveNodeStreamService implements NodeStreamService {
                 offlineNotificationsReporter,
                 wamService,
                 ackSender,
-                passkeyAuthenticator
+                passkeyAuthenticator,
+                primaryPairingService
         ));
         addHandler(result, "ib", new InfoBulletinStreamHandler(whatsapp, webAppStateService, offlineNotificationsReporter, wamService, deviceService));
         addHandler(result, "success", new SuccessStreamHandler(

@@ -7,6 +7,7 @@ import com.github.auties00.cobalt.client.linked.LinkedWhatsAppClient;
 import com.github.auties00.cobalt.device.DeviceService;
 import com.github.auties00.cobalt.telemetry.log.Log;
 import com.github.auties00.cobalt.pairing.CompanionPairingService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingService;
 import com.github.auties00.cobalt.pairing.ShortcakePairingService;
 import com.github.auties00.cobalt.meta.model.WhatsAppAdaptation;
 import com.github.auties00.cobalt.meta.annotation.WhatsAppWebExport;
@@ -83,6 +84,7 @@ public final class NotificationDeviceDispatcher extends SocketStreamHandler.Conc
      * @param offlineNotificationsReporter the {@link OfflineNotificationsReporter} consumed by the sync handler for the {@code MdAppStateOfflineNotifications} WAM event
      * @param wamService                   the {@link WamService} consumed by the linking and server-crypto handlers for the {@code GroupJoinC}, {@code WaOldCode}, and {@code ChatMessageCounts} events
      * @param ackSender                    the {@link AckSender} forwarded to every sub-handler for emitting the per-notification outbound {@code <ack>} stanza
+     * @param primaryPairingService        the {@link PrimaryPairingService} consumed by the linking handler for the primary-side companion linking stages
      */
     public NotificationDeviceDispatcher(
             LinkedWhatsAppClient whatsapp,
@@ -92,10 +94,11 @@ public final class NotificationDeviceDispatcher extends SocketStreamHandler.Conc
             DeviceService deviceService,
             OfflineNotificationsReporter offlineNotificationsReporter,
             WamService wamService,
-            AckSender ackSender
+            AckSender ackSender,
+            PrimaryPairingService primaryPairingService
     ) {
         this.notificationDeviceHandler = new NotificationDeviceStreamHandler(whatsapp, deviceService, ackSender);
-        this.notificationLinkingHandler = new NotificationLinkingStreamHandler(whatsapp, deviceLinkingService, shortcakePairingService, wamService, abPropsService, ackSender);
+        this.notificationLinkingHandler = new NotificationLinkingStreamHandler(whatsapp, deviceLinkingService, shortcakePairingService, wamService, abPropsService, ackSender, primaryPairingService);
         this.notificationServerCryptoHandler = new NotificationServerCryptoStreamHandler(whatsapp, abPropsService, wamService, ackSender);
         this.notificationSyncHandler = new NotificationSyncStreamHandler(whatsapp, offlineNotificationsReporter, ackSender);
     }

@@ -223,7 +223,9 @@ import com.github.auties00.cobalt.net.*;
 import com.github.auties00.vigil.ConnectivityMonitor;
 import com.github.auties00.cobalt.pairing.CompanionPairingService;
 import com.github.auties00.cobalt.pairing.LiveCompanionPairingService;
+import com.github.auties00.cobalt.pairing.LivePrimaryPairingService;
 import com.github.auties00.cobalt.pairing.LiveShortcakePairingService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingService;
 import com.github.auties00.cobalt.pairing.ShortcakePairingService;
 import com.github.auties00.cobalt.privacy.LiveTrustedContactTokenService;
 import com.github.auties00.cobalt.privacy.TrustedContactTokenService;
@@ -695,6 +697,11 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
      * The service that drives the Shortcake passkey companion-linking ceremony.
      */
     private final ShortcakePairingService shortcakePairingService;
+
+    /**
+     * The service that drives the primary-side companion linking ceremony.
+     */
+    private final PrimaryPairingService primaryPairingService;
     /**
      * The service that recovers app-state snapshots after a sync failure.
      */
@@ -1122,11 +1129,17 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
         this.pendingSocketRequests = new ConcurrentHashMap<>();
         this.companionPairingService = new LiveCompanionPairingService(this, webVerificationHandler);
         this.shortcakePairingService = new LiveShortcakePairingService(this, webVerificationHandler, passkeyAuthenticator);
+        this.primaryPairingService = new LivePrimaryPairingService(
+                store,
+                (request, timeout) -> sendNode(request, null, timeout),
+                this::emitCompanionLinked,
+                this::emitCompanionPairingRequested
+        );
         var callsEventBus = new LiveCallEventBus(this);
         this.callsCallLogSync = new CallLogSync(this, callLogMutationFactory, webAppStateService);
         this.callsService = new LiveCallsService(this, wamService, messageService, messageEncryption, deviceService, store, abPropsService, callsEventBus, callsCallLogSync);
         var ackSender = new AckSender(this);
-        this.nodeStreamService = new LiveNodeStreamService(this, callsService, webVerificationHandler, lidMigrationService, inactiveGroupLidMigrationService, messageService, abPropsService, deviceService, wamService, snapshotRecoveryService, webAppStateService, companionPairingService, shortcakePairingService, ackSender, mediaConnectionService, tosService, quarantineService, passkeyAuthenticator);
+        this.nodeStreamService = new LiveNodeStreamService(this, callsService, webVerificationHandler, lidMigrationService, inactiveGroupLidMigrationService, messageService, abPropsService, deviceService, wamService, snapshotRecoveryService, webAppStateService, companionPairingService, shortcakePairingService, primaryPairingService, ackSender, mediaConnectionService, tosService, quarantineService, passkeyAuthenticator);
         this.disconnecting = new AtomicBoolean();
         this.state = new AtomicReference<>(ConnectionState.ACTIVE);
         this.connectivityMonitor = ConnectivityMonitor.create();
@@ -1928,6 +1941,22 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
      */
     @WhatsAppWebExport(moduleName = "WAWebCanonicalEntRecoveryWam", exports = "logCredentialsStored",
             adaptation = WhatsAppAdaptation.ADAPTED)
+    private void emitCompanionLinked(LinkedCompanion companion) {
+        for (var listener : store.listeners()) {
+            if (listener instanceof LinkedCompanionLinkedListener typed) {
+                Thread.startVirtualThread(() -> typed.onCompanionLinked(this, companion));
+            }
+        }
+    }
+
+    private void emitCompanionPairingRequested(LinkedCompanionPairingRequest request) {
+        for (var listener : store.listeners()) {
+            if (listener instanceof LinkedCompanionPairingRequestedListener typed) {
+                Thread.startVirtualThread(() -> typed.onCompanionPairingRequested(this, request));
+            }
+        }
+    }
+
     private void emitCredentialsStored(int deviceId) {
         wamService.commit(new CanonicalEntRecoveryCompanionEventBuilder()
                 .canonicalEntRecoveryCompanionEvent(CanonicalEntRecoveryCompanionEventType.CREDENTIALS_STORED)

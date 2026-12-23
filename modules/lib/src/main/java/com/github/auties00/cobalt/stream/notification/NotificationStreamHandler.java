@@ -7,6 +7,7 @@ import com.github.auties00.cobalt.client.linked.LinkedWhatsAppClient;
 import com.github.auties00.cobalt.client.linked.LinkedWhatsAppClientPasskeyAuthenticator;
 import com.github.auties00.cobalt.device.DeviceService;
 import com.github.auties00.cobalt.pairing.CompanionPairingService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingService;
 import com.github.auties00.cobalt.pairing.ShortcakePairingService;
 import com.github.auties00.cobalt.meta.annotation.WhatsAppWebExport;
 import com.github.auties00.cobalt.meta.annotation.WhatsAppWebModule;
@@ -147,6 +148,10 @@ public final class NotificationStreamHandler extends SocketStreamHandler.Concurr
      *                                     sub-dispatcher for answering
      *                                     integrity checkpoints, or
      *                                     {@code null} when none is configured
+     * @param primaryPairingService        the {@link PrimaryPairingService}
+     *                                     forwarded to the device
+     *                                     sub-dispatcher for primary-side
+     *                                     companion linking stages
      */
     public NotificationStreamHandler(
             LinkedWhatsAppClient whatsapp,
@@ -158,11 +163,12 @@ public final class NotificationStreamHandler extends SocketStreamHandler.Concurr
             OfflineNotificationsReporter offlineNotificationsReporter,
             WamService wamService,
             AckSender ackSender,
-            LinkedWhatsAppClientPasskeyAuthenticator passkeyAuthenticator
+            LinkedWhatsAppClientPasskeyAuthenticator passkeyAuthenticator,
+            PrimaryPairingService primaryPairingService
     ) {
         this.accountHandler = new NotificationAccountDispatcher(whatsapp, deviceService, ackSender, wamService);
         this.businessHandler = new NotificationBusinessDispatcher(whatsapp, lidMigrationService, ackSender, passkeyAuthenticator, wamService);
-        this.deviceHandler = new NotificationDeviceDispatcher(whatsapp, deviceLinkingService, shortcakePairingService, abPropsService, deviceService, offlineNotificationsReporter, wamService, ackSender);
+        this.deviceHandler = new NotificationDeviceDispatcher(whatsapp, deviceLinkingService, shortcakePairingService, abPropsService, deviceService, offlineNotificationsReporter, wamService, ackSender, primaryPairingService);
         this.groupHandler = new NotificationGroupStreamHandler(whatsapp, wamService, ackSender);
     }
 
