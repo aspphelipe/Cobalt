@@ -27,6 +27,7 @@ module com.github.auties00.cobalt.wire.stanza {
     exports com.github.auties00.cobalt.wire.stanza.iq.disappearing;
     exports com.github.auties00.cobalt.wire.stanza.iq.encrypt;
     exports com.github.auties00.cobalt.wire.stanza.iq.group;
+    exports com.github.auties00.cobalt.wire.stanza.iq.md;
     exports com.github.auties00.cobalt.wire.stanza.iq.media;
     exports com.github.auties00.cobalt.wire.stanza.iq.privacy;
     exports com.github.auties00.cobalt.wire.stanza.iq.profilepicture;
