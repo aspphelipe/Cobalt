@@ -1,6 +1,8 @@
 package com.github.auties00.cobalt.pairing;
 
 import com.github.auties00.cobalt.exception.linked.WhatsAppCompanionLinkException;
+import com.github.auties00.cobalt.meta.annotation.WhatsAppMobileClass;
+import com.github.auties00.cobalt.meta.model.WhatsAppMobilePlatform;
 import com.github.auties00.cobalt.wire.core.util.DataUtils;
 
 import javax.crypto.Cipher;
@@ -24,6 +26,7 @@ import java.util.Locale;
  * <p>Covers pairing-code normalization, the PBKDF2-derived key that wraps ephemeral public keys,
  * unwrapping of the companion ephemeral key and key bundle, and ADV secret derivation.
  */
+@WhatsAppMobileClass(className = "CompanionRegWithLinkCodeUtil", platform = WhatsAppMobilePlatform.ANDROID)
 final class PrimaryPairingCrypto {
     /**
      * Number of PBKDF2 iterations used to derive the pairing key.
@@ -99,29 +102,28 @@ final class PrimaryPairingCrypto {
     /**
      * Normalizes a user supplied pairing code.
      *
-     * <p>Non-alphanumeric characters are removed and the remainder is uppercased. The result must be
-     * exactly eight characters, all of them in {@link #CROCKFORD_ALPHABET}.
+     * <p>Whitespace and hyphens are removed as separators and the remainder is uppercased. Any other
+     * character, including non-ASCII letters, is rejected rather than dropped, so the stripped text must
+     * be exactly eight ASCII alphanumerics, all of them in {@link #CROCKFORD_ALPHABET} after uppercasing.
      *
      * @param code the raw pairing code, possibly containing separators or lowercase letters
      * @return the normalized eight character code
      * @throws WhatsAppCompanionLinkException.InvalidPairingCode if {@code code} is {@code null},
-     *         has the wrong length or contains characters outside the alphabet
+     *         has the wrong length, contains non-ASCII or non-alphanumeric characters, or contains
+     *         characters outside the alphabet
      */
     static String normalizePairingCode(String code) {
         if (code == null) {
             throw new WhatsAppCompanionLinkException.InvalidPairingCode("Pairing code is null");
         }
-        var builder = new StringBuilder(CODE_LENGTH);
-        for (var i = 0; i < code.length(); i++) {
-            var c = code.charAt(i);
-            if (Character.isLetterOrDigit(c)) {
-                builder.append(c);
-            }
-        }
-        var normalized = builder.toString().toUpperCase(Locale.ROOT);
-        if (normalized.length() != CODE_LENGTH) {
+        var stripped = code.replaceAll("[\\s-]", "");
+        if (stripped.length() != CODE_LENGTH) {
             throw new WhatsAppCompanionLinkException.InvalidPairingCode("Pairing code must have " + CODE_LENGTH + " characters");
         }
+        if (!stripped.matches("[A-Za-z0-9]+")) {
+            throw new WhatsAppCompanionLinkException.InvalidPairingCode("Pairing code contains an invalid character");
+        }
+        var normalized = stripped.toUpperCase(Locale.ROOT);
         for (var i = 0; i < normalized.length(); i++) {
             if (CROCKFORD_ALPHABET.indexOf(normalized.charAt(i)) < 0) {
                 throw new WhatsAppCompanionLinkException.InvalidPairingCode("Pairing code contains an invalid character");
@@ -179,13 +181,23 @@ final class PrimaryPairingCrypto {
      * Encrypts the primary ephemeral public key under the pairing code.
      *
      * @param normalizedCode      the code returned by {@link #normalizePairingCode(String)}
-     * @param primaryEphemeralPub the primary ephemeral public key
+     * @param primaryEphemeralPub the primary ephemeral public key, {@link #KEY_LENGTH} bytes
      * @param salt                the PBKDF2 salt, {@link #SALT_LENGTH} bytes
      * @param iv                  the AES-CTR initialization vector, {@link #CTR_IV_LENGTH} bytes
      * @return {@code salt || iv || ciphertext}
-     * @throws GeneralSecurityException if key derivation or encryption fails
+     * @throws GeneralSecurityException if any input has the wrong length, key derivation fails or
+     *         encryption fails
      */
     static byte[] wrapPrimaryEphemeralPub(String normalizedCode, byte[] primaryEphemeralPub, byte[] salt, byte[] iv) throws GeneralSecurityException {
+        if (primaryEphemeralPub == null || primaryEphemeralPub.length != KEY_LENGTH) {
+            throw new GeneralSecurityException("Primary ephemeral public key must be " + KEY_LENGTH + " bytes");
+        }
+        if (salt == null || salt.length != SALT_LENGTH) {
+            throw new GeneralSecurityException("Salt must be " + SALT_LENGTH + " bytes");
+        }
+        if (iv == null || iv.length != CTR_IV_LENGTH) {
+            throw new GeneralSecurityException("IV must be " + CTR_IV_LENGTH + " bytes");
+        }
         var cipher = Cipher.getInstance("AES/CTR/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, derivePairingKey(normalizedCode, salt), new IvParameterSpec(iv));
         var ciphertext = cipher.doFinal(primaryEphemeralPub);

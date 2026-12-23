@@ -12,6 +12,8 @@ import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,6 +30,80 @@ class PrimaryPairingCryptoTest {
                 () -> PrimaryPairingCrypto.normalizePairingCode("1234"));
         assertThrows(WhatsAppCompanionLinkException.InvalidPairingCode.class,
                 () -> PrimaryPairingCrypto.normalizePairingCode(null));
+    }
+
+    @Test
+    @DisplayName("rejects codes containing non-ASCII characters")
+    void rejectsNonAsciiCode() {
+        assertThrows(WhatsAppCompanionLinkException.InvalidPairingCode.class,
+                () -> PrimaryPairingCrypto.normalizePairingCode("ABCDEFG" + (char) 0x00E9 + "H"));
+        assertThrows(WhatsAppCompanionLinkException.InvalidPairingCode.class,
+                () -> PrimaryPairingCrypto.normalizePairingCode("ABCDEFG" + (char) 0x00DF + "H"));
+        assertThrows(WhatsAppCompanionLinkException.InvalidPairingCode.class,
+                () -> PrimaryPairingCrypto.normalizePairingCode("ABCDEF" + (char) 0x0131 + "G"));
+    }
+
+    @Test
+    @DisplayName("wraps the primary ephemeral public key with salt and IV prefix")
+    void wrapsPrimaryEphemeral() throws Exception {
+        var code = "ABCDEFGH";
+        var pub = DataUtils.randomByteArray(32);
+        var salt = DataUtils.randomByteArray(32);
+        var iv = DataUtils.randomByteArray(16);
+        var wrapped = PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code, pub, salt, iv);
+        assertEquals(32 + 16 + 32, wrapped.length);
+        assertArrayEquals(salt, Arrays.copyOfRange(wrapped, 0, 32));
+        assertArrayEquals(iv, Arrays.copyOfRange(wrapped, 32, 48));
+        var cipher = Cipher.getInstance("AES/CTR/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, PrimaryPairingCrypto.derivePairingKey(code, salt), new IvParameterSpec(iv));
+        assertArrayEquals(pub, cipher.doFinal(Arrays.copyOfRange(wrapped, 48, wrapped.length)));
+    }
+
+    @Test
+    @DisplayName("rejects wrap inputs with the wrong length")
+    void rejectsInvalidWrapInputs() {
+        var code = "ABCDEFGH";
+        var pub = DataUtils.randomByteArray(32);
+        var salt = DataUtils.randomByteArray(32);
+        var iv = DataUtils.randomByteArray(16);
+        assertThrows(GeneralSecurityException.class,
+                () -> PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code, pub, DataUtils.randomByteArray(31), iv));
+        assertThrows(GeneralSecurityException.class,
+                () -> PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code, pub, salt, DataUtils.randomByteArray(15)));
+        assertThrows(GeneralSecurityException.class,
+                () -> PrimaryPairingCrypto.wrapPrimaryEphemeralPub(code, DataUtils.randomByteArray(31), salt, iv));
+    }
+
+    @Test
+    @DisplayName("rejects truncated companion ephemeral input")
+    void rejectsTruncatedCompanionEphemeral() {
+        assertThrows(GeneralSecurityException.class,
+                () -> PrimaryPairingCrypto.unwrapCompanionEphemeralPub("ABCDEFGH", DataUtils.randomByteArray(79)));
+    }
+
+    @Test
+    @DisplayName("rejects truncated key bundle input")
+    void rejectsTruncatedKeyBundle() {
+        assertThrows(GeneralSecurityException.class,
+                () -> PrimaryPairingCrypto.unwrapKeyBundle(DataUtils.randomByteArray(32), DataUtils.randomByteArray(59)));
+    }
+
+    @Test
+    @DisplayName("rejects a key bundle with a tampered GCM tag")
+    void rejectsTamperedKeyBundle() throws Exception {
+        var ephShared = DataUtils.randomByteArray(32);
+        var bundle = DataUtils.randomByteArray(96);
+        var bundleSalt = DataUtils.randomByteArray(32);
+        var nonce = DataUtils.randomByteArray(12);
+        var key = KDF.getInstance("HKDF-SHA256").deriveData(HKDFParameterSpec.ofExtract()
+                .addIKM(ephShared)
+                .addSalt(bundleSalt)
+                .thenExpand("link_code_pairing_key_bundle_encryption_key".getBytes(StandardCharsets.US_ASCII), 32));
+        var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
+        var wrapped = DataUtils.concatByteArrays(bundleSalt, nonce, cipher.doFinal(bundle));
+        wrapped[wrapped.length - 1] ^= 0x01;
+        assertThrows(GeneralSecurityException.class, () -> PrimaryPairingCrypto.unwrapKeyBundle(ephShared, wrapped));
     }
 
     @Test
