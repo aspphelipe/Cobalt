@@ -12,7 +12,7 @@ import com.github.auties00.cobalt.client.linked.WhatsAppLinkedClientErrorResult;
  * ({@link AlreadyInProgress}), a client that is not connected or not a primary
  * ({@link NotConnected}, {@link UnsupportedClient}), cryptographic or ADV state failures
  * ({@link IdentityMismatch}, {@link InvalidAdvState}), an unsupported server challenge
- * ({@link UnsupportedChallenge}), a missing server reply ({@link Timeout}), and an explicit
+ * ({@link UnsupportedChallenge}), a missing server reply ({@link Timeout}), an explicit
  * server refusal ({@link ServerRejected}), and a local cryptographic failure ({@link CryptoFailure}).
  *
  * @apiNote

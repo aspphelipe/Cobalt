@@ -202,7 +202,9 @@ public final class LivePrimaryPairingService implements PrimaryPairingService {
     /**
      * {@inheritDoc}
      *
-     * <p>The notification replaces any pending request, which starts a fresh finish wait. The
+     * <p>The notification supersedes any pending request. The superseded request's finish future is
+     * completed exceptionally with {@link WhatsAppCompanionLinkException.Expired}, so a pairing-code
+     * ceremony still waiting on it fails at once instead of running until its timeout. The
      * pairing-requested callback is invoked after the lock is released.
      */
     @Override
@@ -213,6 +215,9 @@ public final class LivePrimaryPairingService implements PrimaryPairingService {
         }
         var expiresAt = Instant.now().plus(COMPANION_HELLO_TTL);
         synchronized (lock) {
+            if (pending != null) {
+                pending.finish.completeExceptionally(new WhatsAppCompanionLinkException.Expired());
+            }
             pending = new Pending(
                     parsed.linkCodePairingRef(),
                     parsed.wrappedCompanionEphemeralPub(),
@@ -335,6 +340,8 @@ public final class LivePrimaryPairingService implements PrimaryPairingService {
      *
      * @param current the pending request whose finish future is awaited, not {@code null}
      * @return the finish notification
+     * @throws WhatsAppCompanionLinkException the cause recorded on the request when it was superseded,
+     *         normally {@link WhatsAppCompanionLinkException.Expired}
      * @throws WhatsAppCompanionLinkException.Timeout if the notification does not arrive in time or the
      *         wait is interrupted
      */
@@ -343,7 +350,12 @@ public final class LivePrimaryPairingService implements PrimaryPairingService {
         var waitMillis = Math.min(Math.max(1, remainingMillis), PRIMARY_HELLO_TIMEOUT.toMillis());
         try {
             return current.finish.get(waitMillis, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException | ExecutionException exception) {
+        } catch (ExecutionException exception) {
+            if (exception.getCause() instanceof WhatsAppCompanionLinkException cause) {
+                throw cause;
+            }
+            throw new WhatsAppCompanionLinkException.Timeout();
+        } catch (TimeoutException exception) {
             throw new WhatsAppCompanionLinkException.Timeout();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

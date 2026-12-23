@@ -41,6 +41,11 @@ public final class PrimaryPairingDevices {
     private static final long MAX_CLOCK_SKEW_SECONDS = 86400L;
 
     /**
+     * The lock that serializes read-modify-write cycles of the own device list within this class.
+     */
+    private static final Object DEVICE_LOCK = new Object();
+
+    /**
      * Prevents instantiation of this utility class.
      */
     private PrimaryPairingDevices() {
@@ -89,8 +94,8 @@ public final class PrimaryPairingDevices {
      * @param nowSeconds the current time in epoch seconds
      * @param randomRawId the supplier of a random raw id, used only when no raw id is stored
      * @return the next ADV state, never {@code null}
-     * @throws WhatsAppCompanionLinkException.InvalidAdvState if the key index would overflow or the
-     *         stored timestamp lies more than one day after {@code nowSeconds}
+     * @throws WhatsAppCompanionLinkException.InvalidAdvState if the raw id or key index would overflow,
+     *         or the stored timestamp lies more than one day after {@code nowSeconds}
      */
     public static PrimaryAdvState nextState(LinkedWhatsAppStore store, long nowSeconds, IntSupplier randomRawId) {
         var account = store.accountStore();
@@ -105,6 +110,9 @@ public final class PrimaryPairingDevices {
             rawId = Math.max(1, randomRawId.getAsInt());
             keyIndex = 1;
         } else if (!hasCompanions) {
+            if (storedRawId.getAsInt() == Integer.MAX_VALUE) {
+                throw new WhatsAppCompanionLinkException.InvalidAdvState("ADV raw id overflow");
+            }
             rawId = storedRawId.getAsInt() + 1;
             keyIndex = 1;
         } else {
@@ -132,54 +140,62 @@ public final class PrimaryPairingDevices {
      * key index. The updated list is stored in the contact store, and the account stores the ADV
      * raw id, key index, timestamp and the companion JIDs.
      *
+     * @implNote
+     * This implementation holds a JVM-wide lock across the read-modify-write of the own device list,
+     * so it is serialized with {@link #handleOwnDeviceListChange} and {@link #emitSnapshotDiff}. Device
+     * list writes made by components that do not take this lock, such as a server device-list refresh,
+     * can still interleave with the merge, so the update is not atomic with respect to those writers.
+     *
      * @param store the linked store to update, not {@code null}
      * @param companion the companion device that was linked, not {@code null}
      * @param state the ADV state used for the pair-device request, not {@code null}
      * @throws WhatsAppCompanionLinkException.UnsupportedClient if the user JID of the account is unknown
      */
     public static void recordLinked(LinkedWhatsAppStore store, LinkedCompanion companion, PrimaryAdvState state) {
-        var existing = selfDeviceList(store).orElse(null);
-        var userJid = existing != null
-                ? existing.userJid()
-                : store.accountStore().jid().map(Jid::toUserJid)
-                .orElseThrow(WhatsAppCompanionLinkException.UnsupportedClient::new);
+        synchronized (DEVICE_LOCK) {
+            var existing = selfDeviceList(store).orElse(null);
+            var userJid = existing != null
+                    ? existing.userJid()
+                    : store.accountStore().jid().map(Jid::toUserJid)
+                    .orElseThrow(WhatsAppCompanionLinkException.UnsupportedClient::new);
 
-        var devices = new LinkedHashMap<Integer, DeviceInfo>();
-        if (existing != null) {
-            for (var device : existing.devices()) {
-                devices.put(device.id(), device);
+            var devices = new LinkedHashMap<Integer, DeviceInfo>();
+            if (existing != null) {
+                for (var device : existing.devices()) {
+                    devices.put(device.id(), device);
+                }
             }
-        }
-        devices.put(companion.deviceId(), DeviceInfo.ofE2EE(companion.deviceId(), companion.keyIndex()));
-        devices.putIfAbsent(DeviceConstants.PRIMARY_DEVICE_ID, DeviceInfo.ofE2EE(DeviceConstants.PRIMARY_DEVICE_ID, 0));
+            devices.put(companion.deviceId(), DeviceInfo.ofE2EE(companion.deviceId(), companion.keyIndex()));
+            devices.putIfAbsent(DeviceConstants.PRIMARY_DEVICE_ID, DeviceInfo.ofE2EE(DeviceConstants.PRIMARY_DEVICE_ID, 0));
 
-        var validIndexes = new LinkedHashSet<Integer>();
-        validIndexes.add(0);
-        for (var device : devices.values()) {
-            if (!device.isPrimary() && device.id() != DeviceConstants.HOSTED_DEVICE_ID) {
-                validIndexes.add(device.keyIndex());
+            var validIndexes = new LinkedHashSet<Integer>();
+            validIndexes.add(0);
+            for (var device : devices.values()) {
+                if (!device.isPrimary() && device.id() != DeviceConstants.HOSTED_DEVICE_ID) {
+                    validIndexes.add(device.keyIndex());
+                }
             }
+            validIndexes.add(state.keyIndex());
+
+            var updated = new DeviceListBuilder()
+                    .userJid(userJid)
+                    .devices(List.copyOf(devices.values()))
+                    .timestamp(Instant.now())
+                    .rawId(String.valueOf(state.rawId()))
+                    .deleted(false)
+                    .deletedChangedToHost(false)
+                    .advAccountType(ADVEncryptionType.E2EE)
+                    .currentIndex(state.keyIndex())
+                    .validIndexes(validIndexes)
+                    .build();
+            store.contactStore().addDeviceList(updated);
+
+            store.accountStore()
+                    .setPrimaryAdvRawId(state.rawId())
+                    .setPrimaryAdvKeyIndex(state.keyIndex())
+                    .setPrimaryAdvTimestamp(Instant.ofEpochSecond(state.timestamp()))
+                    .setLinkedDevices(companionJids(updated));
         }
-        validIndexes.add(state.keyIndex());
-
-        var updated = new DeviceListBuilder()
-                .userJid(userJid)
-                .devices(List.copyOf(devices.values()))
-                .timestamp(Instant.now())
-                .rawId(String.valueOf(state.rawId()))
-                .deleted(false)
-                .deletedChangedToHost(false)
-                .advAccountType(ADVEncryptionType.E2EE)
-                .currentIndex(state.keyIndex())
-                .validIndexes(validIndexes)
-                .build();
-        store.contactStore().addDeviceList(updated);
-
-        store.accountStore()
-                .setPrimaryAdvRawId(state.rawId())
-                .setPrimaryAdvKeyIndex(state.keyIndex())
-                .setPrimaryAdvTimestamp(Instant.ofEpochSecond(state.timestamp()))
-                .setLinkedDevices(companionJids(updated));
     }
 
     /**
@@ -200,23 +216,25 @@ public final class PrimaryPairingDevices {
      */
     public static void handleOwnDeviceListChange(LinkedWhatsAppClient client, LinkedWhatsAppStore store, Jid userJid,
                                                  DeviceList previous, DeviceList updated) {
-        if (updated == null || !isSelf(store, userJid)) {
-            return;
-        }
-        var previousCompanions = previous == null ? Map.<Jid, LinkedCompanion>of() : mapDevices(updated.userJid(), previous);
-        var updatedCompanions = mapDevices(updated.userJid(), updated);
-        var added = updatedCompanions.keySet().stream()
-                .filter(jid -> !previousCompanions.containsKey(jid))
-                .toList();
-        var removed = previousCompanions.keySet().stream()
-                .filter(jid -> !updatedCompanions.containsKey(jid))
-                .toList();
-        store.accountStore().setLinkedDevices(companionJids(updated));
-        for (var jid : added) {
-            emitLinked(client, store, updatedCompanions.get(jid));
-        }
-        for (var jid : removed) {
-            emitRemoved(client, store, previousCompanions.get(jid));
+        synchronized (DEVICE_LOCK) {
+            if (updated == null || !isSelf(store, userJid)) {
+                return;
+            }
+            var previousCompanions = previous == null ? Map.<Jid, LinkedCompanion>of() : mapDevices(updated.userJid(), previous);
+            var updatedCompanions = mapDevices(updated.userJid(), updated);
+            var added = updatedCompanions.keySet().stream()
+                    .filter(jid -> !previousCompanions.containsKey(jid))
+                    .toList();
+            var removed = previousCompanions.keySet().stream()
+                    .filter(jid -> !updatedCompanions.containsKey(jid))
+                    .toList();
+            store.accountStore().setLinkedDevices(companionJids(updated));
+            for (var jid : added) {
+                emitLinked(client, store, updatedCompanions.get(jid));
+            }
+            for (var jid : removed) {
+                emitRemoved(client, store, previousCompanions.get(jid));
+            }
         }
     }
 
@@ -233,17 +251,19 @@ public final class PrimaryPairingDevices {
      */
     public static void emitSnapshotDiff(LinkedWhatsAppClient client, LinkedWhatsAppStore store,
                                         Collection<Jid> previous, Collection<Jid> current) {
-        var self = selfDeviceList(store).orElse(null);
-        Set<Jid> previousSet = Set.copyOf(previous);
-        Set<Jid> currentSet = Set.copyOf(current);
-        for (var jid : currentSet) {
-            if (!previousSet.contains(jid) && isCompanionJid(jid)) {
-                emitLinked(client, store, toCompanion(jid, self));
+        synchronized (DEVICE_LOCK) {
+            var self = selfDeviceList(store).orElse(null);
+            Set<Jid> previousSet = Set.copyOf(previous);
+            Set<Jid> currentSet = Set.copyOf(current);
+            for (var jid : currentSet) {
+                if (!previousSet.contains(jid) && isCompanionJid(jid)) {
+                    emitLinked(client, store, toCompanion(jid, self));
+                }
             }
-        }
-        for (var jid : previousSet) {
-            if (!currentSet.contains(jid) && isCompanionJid(jid)) {
-                emitRemoved(client, store, toCompanion(jid, self));
+            for (var jid : previousSet) {
+                if (!currentSet.contains(jid) && isCompanionJid(jid)) {
+                    emitRemoved(client, store, toCompanion(jid, self));
+                }
             }
         }
     }

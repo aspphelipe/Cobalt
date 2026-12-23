@@ -28,6 +28,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -115,6 +119,133 @@ class LivePrimaryPairingServiceTest {
     void rejectsWithoutPending() throws Exception {
         var service = new LivePrimaryPairingService(mobileStore(), assertDoesNotCallExchange(), c -> {}, r -> {});
         assertThrows(WhatsAppCompanionLinkException.NoPendingRequest.class, () -> service.linkByPairingCode(CODE));
+    }
+
+    @Test
+    @DisplayName("a superseding companion hello fails the in-flight pairing-code ceremony with Expired")
+    void supersedingHelloFailsInFlightCeremony() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        PrimaryPairingExchange exchange = (builder, timeout) -> {
+            entered.countDown();
+            awaitQuietly(release);
+            return okResult();
+        };
+        var service = new LivePrimaryPairingService(mobileStore(), exchange, c -> {}, r -> {});
+        pendingHello(service, DataUtils.randomByteArray(16));
+
+        var executor = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            var inFlight = executor.submit(() -> service.linkByPairingCode(CODE));
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            pendingHello(service, DataUtils.randomByteArray(16));
+            release.countDown();
+
+            var error = assertThrows(ExecutionException.class, () -> inFlight.get(10, TimeUnit.SECONDS));
+            assertInstanceOf(WhatsAppCompanionLinkException.Expired.class, error.getCause());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("a second ceremony fails with AlreadyInProgress while one is running")
+    void rejectsConcurrentCeremony() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        PrimaryPairingExchange exchange = (builder, timeout) -> {
+            entered.countDown();
+            awaitQuietly(release);
+            return successDevice();
+        };
+        var service = new LivePrimaryPairingService(mobileStore(), exchange, c -> {}, r -> {});
+        var qr = validQr();
+
+        var executor = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            var first = executor.submit(() -> service.linkByQr(qr));
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            assertThrows(WhatsAppCompanionLinkException.AlreadyInProgress.class, () -> service.linkByQr(qr));
+            release.countDown();
+            assertEquals(COMPANION_JID, first.get(10, TimeUnit.SECONDS).jid());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("reports UnsupportedClient for a web store and for an unregistered mobile store")
+    void rejectsWhenDisabled() throws Exception {
+        var web = LinkedWhatsAppStoreFactory.temporary().create(LinkedWhatsAppClientType.WEB, UUID.randomUUID());
+        var webService = new LivePrimaryPairingService(web, assertDoesNotCallExchange(), c -> {}, r -> {});
+        assertFalse(webService.isEnabled());
+        assertThrows(WhatsAppCompanionLinkException.UnsupportedClient.class, () -> webService.linkByQr(validQr()));
+
+        var unregistered = mobileStore();
+        unregistered.accountStore().setRegistered(false);
+        var unregisteredService = new LivePrimaryPairingService(unregistered, assertDoesNotCallExchange(), c -> {}, r -> {});
+        assertFalse(unregisteredService.isEnabled());
+        assertThrows(WhatsAppCompanionLinkException.UnsupportedClient.class,
+                () -> unregisteredService.linkByPairingCode(CODE));
+    }
+
+    @Test
+    @DisplayName("maps a pair-device error reply to ServerRejected with its code")
+    void mapsPairDeviceErrorToServerRejected() throws Exception {
+        var service = new LivePrimaryPairingService(mobileStore(), (builder, timeout) -> errorIq(465, "restricted"),
+                c -> {}, r -> {});
+        var error = assertThrows(WhatsAppCompanionLinkException.ServerRejected.class, () -> service.linkByQr(validQr()));
+        assertEquals(465, error.code());
+    }
+
+    @Test
+    @DisplayName("maps a primary-hello error reply to ServerRejected with its code")
+    void mapsPrimaryHelloErrorToServerRejected() throws Exception {
+        PrimaryPairingExchange exchange = (builder, timeout) -> errorIq(465, "restricted");
+        var service = new LivePrimaryPairingService(mobileStore(), exchange, c -> {}, r -> {});
+        pendingHello(service, DataUtils.randomByteArray(16));
+        var error = assertThrows(WhatsAppCompanionLinkException.ServerRejected.class, () -> service.linkByPairingCode(CODE));
+        assertEquals(465, error.code());
+    }
+
+    @Test
+    @DisplayName("maps a missing exchange response to Timeout")
+    void mapsMissingResponseToTimeout() throws Exception {
+        var service = new LivePrimaryPairingService(mobileStore(), (builder, timeout) -> null, c -> {}, r -> {});
+        assertThrows(WhatsAppCompanionLinkException.Timeout.class, () -> service.linkByQr(validQr()));
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static String validQr() {
+        return String.join(",", "2@REF", b64(new byte[32]), b64(DataUtils.randomByteArray(32)),
+                b64(DataUtils.randomByteArray(32)), "e");
+    }
+
+    private static Stanza okResult() {
+        return new StanzaBuilder().description("iq").attribute("type", "result").build();
+    }
+
+    private static Stanza errorIq(int code, String text) {
+        var error = new StanzaBuilder().description("error")
+                .attribute("code", code)
+                .attribute("text", text)
+                .build();
+        return new StanzaBuilder().description("iq").attribute("type", "error").content(error).build();
+    }
+
+    private static void pendingHello(LivePrimaryPairingService service, byte[] ref) throws GeneralSecurityException {
+        var companionEphemeral = SignalIdentityKeyPair.random();
+        service.handleCompanionHello(companionHello(ref,
+                wrapUnderCode(CODE, companionEphemeral.publicKey().toEncodedPoint()),
+                DataUtils.randomByteArray(32)));
     }
 
     private static PrimaryPairingExchange assertDoesNotCallExchange() {
