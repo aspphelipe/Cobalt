@@ -909,7 +909,10 @@ public final class ProtobufLinkedWhatsAppAccountStore implements LinkedWhatsAppA
                && Objects.equals(usernameState, that.usernameState)
                && Objects.equals(usernameHasRecoveryPin, that.usernameHasRecoveryPin)
                && Objects.equals(linkedMetaAccountState, that.linkedMetaAccountState)
-               && Objects.equals(linkedMetaAccountStateTimestamp, that.linkedMetaAccountStateTimestamp);
+               && Objects.equals(linkedMetaAccountStateTimestamp, that.linkedMetaAccountStateTimestamp)
+               && Objects.equals(primaryAdvRawId, that.primaryAdvRawId)
+               && Objects.equals(primaryAdvKeyIndex, that.primaryAdvKeyIndex)
+               && Objects.equals(primaryAdvTimestamp, that.primaryAdvTimestamp);
     }
 
     @Override
@@ -920,6 +923,7 @@ public final class ProtobufLinkedWhatsAppAccountStore implements LinkedWhatsAppA
                 businessEmail, businessCategories, registered, clientVersion, companionVersion, lastAdvCheckTime,
                 primaryPlatform, companionMmsAuthNonce, Arrays.hashCode(shareableChatLinkKey),
                 username, usernameState, usernameHasRecoveryPin, inactiveGroupLidMigrationComplete,
-                linkedMetaAccountState, linkedMetaAccountStateTimestamp);
+                linkedMetaAccountState, linkedMetaAccountStateTimestamp,
+                primaryAdvRawId, primaryAdvKeyIndex, primaryAdvTimestamp);
     }
 }
