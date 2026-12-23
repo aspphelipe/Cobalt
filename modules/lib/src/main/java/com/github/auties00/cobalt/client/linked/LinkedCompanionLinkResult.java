@@ -10,12 +10,13 @@ import java.util.Objects;
  * @param jid      the device JID assigned to the new companion; never {@code null}
  * @param deviceId the companion device id; strictly positive
  * @param keyIndex the ADV key index assigned to the companion; zero or greater
- * @throws NullPointerException     if {@code jid} is {@code null}
- * @throws IllegalArgumentException if {@code deviceId} is not positive or {@code keyIndex} is negative
  */
 public record LinkedCompanionLinkResult(Jid jid, int deviceId, int keyIndex) {
     /**
      * Validates the record components.
+     *
+     * @throws NullPointerException     if {@code jid} is {@code null}
+     * @throws IllegalArgumentException if {@code deviceId} is not positive or {@code keyIndex} is negative
      */
     public LinkedCompanionLinkResult {
         Objects.requireNonNull(jid, "jid");

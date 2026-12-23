@@ -9,11 +9,12 @@ import java.util.Objects;
  * @param platformId      the platform identifier reported by the companion; never {@code null}
  * @param platformDisplay the human-readable platform description of the companion; never {@code null}
  * @param expiresAt       the instant after which the request is no longer valid; never {@code null}
- * @throws NullPointerException if any component is {@code null}
  */
 public record LinkedCompanionPairingRequest(String platformId, String platformDisplay, Instant expiresAt) {
     /**
      * Validates the record components.
+     *
+     * @throws NullPointerException if any component is {@code null}
      */
     public LinkedCompanionPairingRequest {
         Objects.requireNonNull(platformId, "platformId");
