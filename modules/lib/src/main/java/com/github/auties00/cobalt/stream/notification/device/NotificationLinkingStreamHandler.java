@@ -18,6 +18,7 @@ import com.github.auties00.cobalt.wire.stanza.smax.coexistence.SmaxCoexistenceOn
 import com.github.auties00.cobalt.wire.stanza.smax.newsletters.SmaxNewslettersLiveUpdatesNotificationResponse;
 import com.github.auties00.cobalt.wire.stanza.smax.newsletters.SmaxNewslettersLiveUpdatesNotificationResponse.NewsletterMessage;
 import com.github.auties00.cobalt.pairing.CompanionPairingService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingService;
 import com.github.auties00.cobalt.pairing.ShortcakePairingService;
 import com.github.auties00.cobalt.wire.core.jid.Jid;
 import com.github.auties00.cobalt.wire.linked.message.LinkedMessageContainer;
@@ -174,6 +175,12 @@ final class NotificationLinkingStreamHandler extends SocketStreamHandler.Concurr
     private final AckSender ackSender;
 
     /**
+     * Drives the primary-side companion linking ceremony for {@code companion_hello} and
+     * {@code companion_finish} stages when the primary pairing service is enabled.
+     */
+    private final PrimaryPairingService primaryPairingService;
+
+    /**
      * Constructs the handler with shared dependencies.
      *
      * <p>Called once by {@link NotificationDeviceDispatcher}.
@@ -184,6 +191,7 @@ final class NotificationLinkingStreamHandler extends SocketStreamHandler.Concurr
      * @param wamService              the {@link WamService}
      * @param abPropsService          the {@link ABPropsService} used to gate the newsletter {@code live_updates} apply
      * @param ackSender               the {@link AckSender}
+     * @param primaryPairingService   the {@link PrimaryPairingService} consulted for {@code companion_hello} and {@code companion_finish} stages
      */
     NotificationLinkingStreamHandler(
             LinkedWhatsAppClient whatsapp,
@@ -191,7 +199,8 @@ final class NotificationLinkingStreamHandler extends SocketStreamHandler.Concurr
             ShortcakePairingService shortcakePairingService,
             WamService wamService,
             ABPropsService abPropsService,
-            AckSender ackSender
+            AckSender ackSender,
+            PrimaryPairingService primaryPairingService
     ) {
         this.whatsapp = whatsapp;
         this.deviceLinkingService = deviceLinkingService;
@@ -199,6 +208,7 @@ final class NotificationLinkingStreamHandler extends SocketStreamHandler.Concurr
         this.wamService = wamService;
         this.abPropsService = abPropsService;
         this.ackSender = ackSender;
+        this.primaryPairingService = primaryPairingService;
     }
 
     /**
@@ -264,10 +274,6 @@ final class NotificationLinkingStreamHandler extends SocketStreamHandler.Concurr
             return;
         }
 
-        if (deviceLinkingService == null) {
-            return;
-        }
-
         var child = stanza.getChild("link_code_companion_reg").orElse(null);
         if (child == null) {
             return;
@@ -275,6 +281,21 @@ final class NotificationLinkingStreamHandler extends SocketStreamHandler.Concurr
 
         var stage = child.getAttributeAsString("stage", null);
         if (stage == null) {
+            return;
+        }
+
+        if (primaryPairingService != null && primaryPairingService.isEnabled()) {
+            if ("companion_hello".equals(stage)) {
+                primaryPairingService.handleCompanionHello(stanza);
+                return;
+            }
+            if ("companion_finish".equals(stage)) {
+                primaryPairingService.handleCompanionFinish(stanza);
+                return;
+            }
+        }
+
+        if (deviceLinkingService == null) {
             return;
         }
 

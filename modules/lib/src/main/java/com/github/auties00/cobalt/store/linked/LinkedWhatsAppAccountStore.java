@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -612,4 +613,49 @@ public interface LinkedWhatsAppAccountStore {
      * @return this store instance for method chaining
      */
     LinkedWhatsAppAccountStore setInactiveGroupLidMigrationComplete(boolean inactiveGroupLidMigrationComplete);
+
+    /**
+     * Returns the raw identifier of the primary device ADV key material used during primary pairing.
+     *
+     * @return the raw ADV identifier, or empty if none has been recorded
+     */
+    OptionalInt primaryAdvRawId();
+
+    /**
+     * Sets the raw identifier of the primary device ADV key material.
+     *
+     * @param rawId the raw ADV identifier, or {@code null} to clear
+     * @return this store instance for method chaining
+     */
+    LinkedWhatsAppAccountStore setPrimaryAdvRawId(Integer rawId);
+
+    /**
+     * Returns the key index of the primary device ADV key material used during primary pairing.
+     *
+     * @return the ADV key index, or empty if none has been recorded
+     */
+    OptionalInt primaryAdvKeyIndex();
+
+    /**
+     * Sets the key index of the primary device ADV key material.
+     *
+     * @param keyIndex the ADV key index, or {@code null} to clear
+     * @return this store instance for method chaining
+     */
+    LinkedWhatsAppAccountStore setPrimaryAdvKeyIndex(Integer keyIndex);
+
+    /**
+     * Returns the timestamp attached to the primary device ADV key material.
+     *
+     * @return the ADV timestamp, or empty if none has been recorded
+     */
+    Optional<Instant> primaryAdvTimestamp();
+
+    /**
+     * Sets the timestamp attached to the primary device ADV key material.
+     *
+     * @param timestamp the ADV timestamp, or {@code null} to clear
+     * @return this store instance for method chaining
+     */
+    LinkedWhatsAppAccountStore setPrimaryAdvTimestamp(Instant timestamp);
 }

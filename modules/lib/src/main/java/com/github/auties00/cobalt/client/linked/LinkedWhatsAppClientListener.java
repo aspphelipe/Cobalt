@@ -119,6 +119,9 @@ public non-sealed interface LinkedWhatsAppClientListener extends LinkedListener,
         LinkedCallTranscriptListener,
         LinkedCallOfferNoticeListener,
         LinkedDeviceIdentityChangedListener,
+        LinkedCompanionLinkedListener,
+        LinkedCompanionRemovedListener,
+        LinkedCompanionPairingRequestedListener,
         LinkedGraphQlSessionChangedListener,
         LinkedFacebookGraphQlSessionChangedListener,
         LinkedBusinessPrivacySettingChangedListener,
@@ -353,5 +356,17 @@ public non-sealed interface LinkedWhatsAppClientListener extends LinkedListener,
 
     @Override
     default void onDeviceIdentityChanged(LinkedWhatsAppClient whatsapp, Jid userJid, Set<Jid> changedDevices) {
+    }
+
+    @Override
+    default void onCompanionLinked(LinkedWhatsAppClient whatsapp, LinkedCompanion companion) {
+    }
+
+    @Override
+    default void onCompanionRemoved(LinkedWhatsAppClient whatsapp, LinkedCompanion companion) {
+    }
+
+    @Override
+    default void onCompanionPairingRequested(LinkedWhatsAppClient whatsapp, LinkedCompanionPairingRequest request) {
     }
 }

@@ -982,6 +982,11 @@ public sealed class LinkedWhatsAppClientBuilder {
             private Supplier<LinkedWhatsAppClientDevicePushClient> pushClientSupplier;
 
             /**
+             * The optional embedded companion-link HTTP server configuration.
+             */
+            private CompanionLinkServerOptions companionLinkServerOptions;
+
+            /**
              * Tracks whether the caller has explicitly selected the
              * device via {@link #device(LinkedWhatsAppClientDevice)}, as opposed to
              * inheriting the default produced by the store factory.
@@ -1448,6 +1453,17 @@ public sealed class LinkedWhatsAppClientBuilder {
             }
 
             /**
+             * Configures the optional embedded companion-link HTTP server for this MOBILE client.
+             *
+             * @param options the server options, or {@code null} to disable
+             * @return this builder for chaining
+             */
+            public Mobile companionLinkServer(CompanionLinkServerOptions options) {
+                this.companionLinkServerOptions = options;
+                return this;
+            }
+
+            /**
              * Builds a mobile client for a session that has already been
              * registered, reusing the persisted credentials.
              *
@@ -1469,7 +1485,7 @@ public sealed class LinkedWhatsAppClientBuilder {
 
                 if (Log.DEBUG) LOGGER.log(Level.DEBUG, "building mobile client from registered store");
                 var errorHandler = Objects.requireNonNullElse(this.errorHandler, DEFAULT_ERROR_HANDLER);
-                var result = new LiveLinkedWhatsAppClient(store, null, errorHandler);
+                var result = new LiveLinkedWhatsAppClient(store, null, errorHandler, companionLinkServerOptions);
                 return Optional.of(result);
             }
 
@@ -1523,7 +1539,7 @@ public sealed class LinkedWhatsAppClientBuilder {
                 }
 
                 var errorHandler = Objects.requireNonNullElse(this.errorHandler, DEFAULT_ERROR_HANDLER);
-                return new LiveLinkedWhatsAppClient(store, null, errorHandler);
+                return new LiveLinkedWhatsAppClient(store, null, errorHandler, companionLinkServerOptions);
             }
         }
     }

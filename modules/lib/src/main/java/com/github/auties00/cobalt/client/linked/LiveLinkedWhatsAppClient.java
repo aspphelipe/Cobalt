@@ -23,6 +23,9 @@ import com.github.auties00.cobalt.ctwa.CtwaConversionSignalService;
 import com.github.auties00.cobalt.ctwa.LiveCtwaConversionSignalService;
 import com.github.auties00.cobalt.device.DeviceService;
 import com.github.auties00.cobalt.device.LiveDeviceService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingDevices;
+import com.github.auties00.cobalt.pairing.http.CompanionLinkServer;
+import com.github.auties00.cobalt.pairing.http.LiveCompanionLinkBackend;
 import com.github.auties00.cobalt.exception.*;
 import com.github.auties00.cobalt.exception.linked.*;
 import com.github.auties00.cobalt.exception.linked.web.*;
@@ -222,7 +225,9 @@ import com.github.auties00.cobalt.net.*;
 import com.github.auties00.vigil.ConnectivityMonitor;
 import com.github.auties00.cobalt.pairing.CompanionPairingService;
 import com.github.auties00.cobalt.pairing.LiveCompanionPairingService;
+import com.github.auties00.cobalt.pairing.LivePrimaryPairingService;
 import com.github.auties00.cobalt.pairing.LiveShortcakePairingService;
+import com.github.auties00.cobalt.pairing.PrimaryPairingService;
 import com.github.auties00.cobalt.pairing.ShortcakePairingService;
 import com.github.auties00.cobalt.privacy.LiveTrustedContactTokenService;
 import com.github.auties00.cobalt.privacy.TrustedContactTokenService;
@@ -694,6 +699,21 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
      * The service that drives the Shortcake passkey companion-linking ceremony.
      */
     private final ShortcakePairingService shortcakePairingService;
+
+    /**
+     * The service that drives the primary-side companion linking ceremony.
+     */
+    private final PrimaryPairingService primaryPairingService;
+
+    /**
+     * The optional embedded companion-link HTTP server configuration.
+     */
+    private final CompanionLinkServerOptions companionLinkServerOptions;
+
+    /**
+     * The running embedded companion-link HTTP server, or {@code null} when stopped.
+     */
+    private volatile CompanionLinkServer companionLinkServer;
     /**
      * The service that recovers app-state snapshots after a sync failure.
      */
@@ -1024,6 +1044,21 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
      *                                   present when it should not be
      */
     LiveLinkedWhatsAppClient(LinkedWhatsAppStore store, LinkedWhatsAppClientVerificationHandler.Web webVerificationHandler, WhatsAppLinkedClientErrorHandler errorHandler) {
+        this(store, webVerificationHandler, errorHandler, null);
+    }
+
+    /**
+     * Constructs a new client with optional embedded companion-link HTTP server configuration.
+     *
+     * @param store                      the persisted session state, must not be {@code null}
+     * @param webVerificationHandler     the companion-linking verification handler, required for WEB
+     * @param errorHandler               the recovery strategy for failures, must not be {@code null}
+     * @param companionLinkServerOptions the optional embedded HTTP server configuration, may be {@code null}
+     */
+    LiveLinkedWhatsAppClient(LinkedWhatsAppStore store, LinkedWhatsAppClientVerificationHandler.Web webVerificationHandler,
+                             WhatsAppLinkedClientErrorHandler errorHandler,
+                             CompanionLinkServerOptions companionLinkServerOptions) {
+        this.companionLinkServerOptions = companionLinkServerOptions;
         this.store = Objects.requireNonNull(store, "store cannot be null");
         this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler cannot be null");
         this.passkeyAuthenticator = webVerificationHandler == null
@@ -1121,11 +1156,17 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
         this.pendingSocketRequests = new ConcurrentHashMap<>();
         this.companionPairingService = new LiveCompanionPairingService(this, webVerificationHandler);
         this.shortcakePairingService = new LiveShortcakePairingService(this, webVerificationHandler, passkeyAuthenticator);
+        this.primaryPairingService = new LivePrimaryPairingService(
+                store,
+                (request, timeout) -> sendNode(request, null, timeout),
+                this::emitCompanionLinked,
+                this::emitCompanionPairingRequested
+        );
         var callsEventBus = new LiveCallEventBus(this);
         this.callsCallLogSync = new CallLogSync(this, callLogMutationFactory, webAppStateService);
         this.callsService = new LiveCallsService(this, wamService, messageService, messageEncryption, deviceService, store, abPropsService, callsEventBus, callsCallLogSync);
         var ackSender = new AckSender(this);
-        this.nodeStreamService = new LiveNodeStreamService(this, callsService, webVerificationHandler, lidMigrationService, inactiveGroupLidMigrationService, messageService, abPropsService, deviceService, wamService, snapshotRecoveryService, webAppStateService, companionPairingService, shortcakePairingService, ackSender, mediaConnectionService, tosService, quarantineService, passkeyAuthenticator);
+        this.nodeStreamService = new LiveNodeStreamService(this, callsService, webVerificationHandler, lidMigrationService, inactiveGroupLidMigrationService, messageService, abPropsService, deviceService, wamService, snapshotRecoveryService, webAppStateService, companionPairingService, shortcakePairingService, primaryPairingService, ackSender, mediaConnectionService, tosService, quarantineService, passkeyAuthenticator);
         this.disconnecting = new AtomicBoolean();
         this.state = new AtomicReference<>(ConnectionState.ACTIVE);
         this.connectivityMonitor = ConnectivityMonitor.create();
@@ -1189,6 +1230,7 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
             Runtime.getRuntime().addShutdownHook(shutdownHook);
         }
         onSocketOpened();
+        startCompanionLinkServer();
         if (Log.INFO) LOGGER.log(Level.INFO, "connected");
     }
 
@@ -1272,6 +1314,7 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
             throw throwable;
         }
         onSocketOpened();
+        startCompanionLinkServer();
         if (Log.INFO) LOGGER.log(Level.INFO, "reconnected");
     }
 
@@ -1526,6 +1569,10 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
         keepAliveService.stop();
         dailyStatsService.stop();
         threadLoggingService.stop();
+
+        if (reason != WhatsAppClientDisconnectReason.RECONNECTING) {
+            stopCompanionLinkServer();
+        }
 
         if (reason != WhatsAppClientDisconnectReason.RECONNECTING && shutdownHook != null && canRemoveShutdownHook) {
             Runtime.getRuntime().removeShutdownHook(shutdownHook);
@@ -1897,6 +1944,63 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
             return WhatsAppWebGraphQlCachedTokenDecryptor.decrypt(keyPair.privateKey(), bundle);
         } catch (RuntimeException exception) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Starts the embedded companion-link HTTP server when configured.
+     */
+    private void startCompanionLinkServer() {
+        if (companionLinkServerOptions == null) {
+            return;
+        }
+        synchronized (this) {
+            if (companionLinkServer != null) {
+                return;
+            }
+            var created = new CompanionLinkServer(companionLinkServerOptions, new LiveCompanionLinkBackend(this));
+            created.start();
+            companionLinkServer = created;
+        }
+    }
+
+    /**
+     * Stops the embedded companion-link HTTP server when running.
+     */
+    private void stopCompanionLinkServer() {
+        synchronized (this) {
+            var running = companionLinkServer;
+            companionLinkServer = null;
+            if (running != null) {
+                running.stop();
+            }
+        }
+    }
+
+    /**
+     * Notifies every registered {@link LinkedCompanionLinkedListener} that a companion was linked.
+     *
+     * @param companion the linked companion
+     */
+    private void emitCompanionLinked(LinkedCompanion companion) {
+        for (var listener : store.listeners()) {
+            if (listener instanceof LinkedCompanionLinkedListener typed) {
+                Thread.startVirtualThread(() -> typed.onCompanionLinked(this, companion));
+            }
+        }
+    }
+
+    /**
+     * Notifies every registered {@link LinkedCompanionPairingRequestedListener} about a pending
+     * pairing-code request received from the relay.
+     *
+     * @param request the public pairing-code request view
+     */
+    private void emitCompanionPairingRequested(LinkedCompanionPairingRequest request) {
+        for (var listener : store.listeners()) {
+            if (listener instanceof LinkedCompanionPairingRequestedListener typed) {
+                Thread.startVirtualThread(() -> typed.onCompanionPairingRequested(this, request));
+            }
         }
     }
 
@@ -2286,13 +2390,69 @@ final class LiveLinkedWhatsAppClient implements LinkedWhatsAppClient {
             }
         }
         var snapshot = List.copyOf(result);
+        var previous = List.copyOf(store.accountStore().linkedDevices());
         store.accountStore().setLinkedDevices(snapshot);
+        PrimaryPairingDevices.emitSnapshotDiff(this, store, previous, snapshot);
         if (Log.DEBUG) LOGGER.log(Level.DEBUG, "refreshed linked devices, count={0}", snapshot.size());
         for (var listener : store.listeners()) {
             if (listener instanceof LinkedDevicesListener typed) {
                 typed.onLinkedDevices(this, snapshot);
             }
         }
+    }
+
+    @Override
+    public LinkedCompanionLinkResult linkCompanionByQr(String qr) {
+        Objects.requireNonNull(qr, "qr cannot be null");
+        if (!isConnected()) {
+            throw new WhatsAppCompanionLinkException.NotConnected();
+        }
+        return primaryPairingService.linkByQr(qr);
+    }
+
+    @Override
+    public LinkedCompanionLinkResult linkCompanionByPairingCode(String code) {
+        Objects.requireNonNull(code, "code cannot be null");
+        if (!isConnected()) {
+            throw new WhatsAppCompanionLinkException.NotConnected();
+        }
+        return primaryPairingService.linkByPairingCode(code);
+    }
+
+    @Override
+    public Optional<LinkedCompanionPairingRequest> pendingCompanionPairingRequest() {
+        return primaryPairingService.pendingRequest();
+    }
+
+    /**
+     * Returns the companion devices linked to the primary account, derived from the own device list.
+     *
+     * @return an unmodifiable list of linked companions, possibly empty
+     */
+    @Override
+    public List<LinkedCompanion> queryLinkedCompanions() {
+        return PrimaryPairingDevices.list(store);
+    }
+
+    @Override
+    public LinkedWhatsAppClient addCompanionLinkedListener(LinkedCompanionLinkedListener listener) {
+        Objects.requireNonNull(listener, "listener cannot be null");
+        addListener(listener);
+        return this;
+    }
+
+    @Override
+    public LinkedWhatsAppClient addCompanionRemovedListener(LinkedCompanionRemovedListener listener) {
+        Objects.requireNonNull(listener, "listener cannot be null");
+        addListener(listener);
+        return this;
+    }
+
+    @Override
+    public LinkedWhatsAppClient addCompanionPairingRequestedListener(LinkedCompanionPairingRequestedListener listener) {
+        Objects.requireNonNull(listener, "listener cannot be null");
+        addListener(listener);
+        return this;
     }
 
     /** {@inheritDoc} */

@@ -440,6 +440,41 @@ public final class TestWhatsAppClient implements LinkedWhatsAppClient {
     }
 
     @Override
+    public LinkedCompanionLinkResult linkCompanionByQr(String qr) {
+        throw new UnsupportedOperationException("TestWhatsAppClient: linkCompanionByQr(..) is not stubbed");
+    }
+
+    @Override
+    public LinkedCompanionLinkResult linkCompanionByPairingCode(String code) {
+        throw new UnsupportedOperationException("TestWhatsAppClient: linkCompanionByPairingCode(..) is not stubbed");
+    }
+
+    @Override
+    public Optional<LinkedCompanionPairingRequest> pendingCompanionPairingRequest() {
+        throw new UnsupportedOperationException("TestWhatsAppClient: pendingCompanionPairingRequest(..) is not stubbed");
+    }
+
+    @Override
+    public List<LinkedCompanion> queryLinkedCompanions() {
+        throw new UnsupportedOperationException("TestWhatsAppClient: queryLinkedCompanions(..) is not stubbed");
+    }
+
+    @Override
+    public LinkedWhatsAppClient addCompanionLinkedListener(LinkedCompanionLinkedListener listener) {
+        throw new UnsupportedOperationException("TestWhatsAppClient: addCompanionLinkedListener(..) is not stubbed");
+    }
+
+    @Override
+    public LinkedWhatsAppClient addCompanionRemovedListener(LinkedCompanionRemovedListener listener) {
+        throw new UnsupportedOperationException("TestWhatsAppClient: addCompanionRemovedListener(..) is not stubbed");
+    }
+
+    @Override
+    public LinkedWhatsAppClient addCompanionPairingRequestedListener(LinkedCompanionPairingRequestedListener listener) {
+        throw new UnsupportedOperationException("TestWhatsAppClient: addCompanionPairingRequestedListener(..) is not stubbed");
+    }
+
+    @Override
     public boolean isConnected() {
         if (isConnected == null) {
             throw new UnsupportedOperationException("TestWhatsAppClient: isConnected(..) is not stubbed; call withIsConnected(..) first");

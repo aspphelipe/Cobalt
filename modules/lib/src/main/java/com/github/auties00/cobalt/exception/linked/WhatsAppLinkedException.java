@@ -31,6 +31,7 @@ public abstract sealed class WhatsAppLinkedException extends WhatsAppException
                 WhatsAppAdvValidationException,
                 WhatsAppBotSignatureException,
                 WhatsAppCallException,
+                WhatsAppCompanionLinkException,
                 WhatsAppConnectionException,
                 WhatsAppCorruptedStoreException,
                 WhatsAppDeviceSyncException,
