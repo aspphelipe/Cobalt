@@ -208,8 +208,9 @@ public final class IqStreamHandler extends SocketStreamHandler.Concurrent {
      *
      * @param whatsapp                the client; must not be {@code null}
      * @param webVerificationHandler  the verification handler that receives
-     *                                QR/pairing payloads; must not be
-     *                                {@code null}
+     *                                QR/pairing payloads; may be {@code null}
+     *                                for MOBILE primaries that do not run the
+     *                                companion QR branch
      * @param deviceService           the service used for ADV validation; must
      *                                not be {@code null}
      * @param snapshotRecoveryService the service updated on pair-success; must
@@ -237,7 +238,7 @@ public final class IqStreamHandler extends SocketStreamHandler.Concurrent {
             WamService wamService
     ) {
         this.whatsapp = whatsapp;
-        this.webVerificationHandler = Objects.requireNonNull(webVerificationHandler, "webVerificationHandler cannot be null");
+        this.webVerificationHandler = webVerificationHandler;
         this.deviceService = Objects.requireNonNull(deviceService, "deviceService cannot be null");
         this.snapshotRecoveryService = Objects.requireNonNull(snapshotRecoveryService, "snapshotRecoveryService cannot be null");
         this.lidMigrationService = Objects.requireNonNull(lidMigrationService, "lidMigrationService cannot be null");
